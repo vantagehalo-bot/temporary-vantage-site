@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vantage in the arena</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="description" content="An interactive 3D simulation of Vantage guiding a visually impaired rider around an arena.">
+<meta name="description" content="An interactive 3D simulation of Vantage guiding a visually impaired rider round an obstacle course.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Marcellus&display=swap" rel="stylesheet">
@@ -55,18 +55,19 @@ h2{font:400 23px/1.15 Marcellus,Georgia,serif;margin:0 0 14px}
 dl{margin:0;font-size:15px}
 dt{color:var(--soft);font-size:13px}dd{margin:0 0 6px;font-variant-numeric:tabular-nums;font-weight:700}
 #map{display:block;width:100%;aspect-ratio:2/1;border-radius:4px;background:#143029}
+.key{color:var(--soft);font-size:14px;margin:14px 0 0}
 .mapnote{display:flex;justify-content:space-between;gap:12px;color:var(--soft);font-size:14px;margin-top:8px}
 #log{list-style:none;margin:0;padding:0;max-height:250px;overflow-y:auto;font-size:15px}
 #log li{display:grid;grid-template-columns:3em 4.6em minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
 #log time{color:var(--soft);font-variant-numeric:tabular-nums}
 #log b{font-weight:700}
-.k-Horse{color:var(--hazard)}.k-Rail{color:#ff8672}.k-Turn,.k-Circle{color:var(--gold)}.k-Marker{color:var(--scan)}.k-Clear{color:var(--soft)}
+.k-Object{color:var(--hazard)}.k-Line{color:#ff8672}.k-Halt,.k-Slalom,.k-Poles,.k-Gate{color:var(--gold)}.k-Turn{color:var(--scan)}.k-Clear{color:var(--soft)}
 .foot{grid-column:1/-1;color:var(--soft);font-size:14px;margin:8px 0 0;padding-top:18px;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
 <div class="hero">
-<canvas id="arena" aria-label="3D view of a floodlit 20 by 40 metre arena with the rider, other horses and depth-scan rays"></canvas>
+<canvas id="arena" aria-label="3D view of a floodlit 20 by 40 metre arena with the rider, an obstacle course and depth-scan rays"></canvas>
 <div class="title">
 <h1>Vantage in the arena</h1>
 <p>Prepared for the Dubai Racing Education Programme and Dubai Racing Club</p>
@@ -84,16 +85,11 @@ dt{color:var(--soft);font-size:13px}dd{margin:0 0 6px;font-variant-numeric:tabul
 <button type="button" data-view="top" aria-pressed="false">Top</button>
 </div>
 <div class="seg" role="group" aria-label="Pace">
-<button type="button" data-pace="walk" aria-pressed="false">Walk</button>
-<button type="button" data-pace="trot" aria-pressed="true">Trot</button>
+<button type="button" data-pace="walk" aria-pressed="true">Walk</button>
+<button type="button" data-pace="trot" aria-pressed="false">Trot</button>
 <button type="button" data-pace="canter" aria-pressed="false">Canter</button>
 </div>
-<select id="horses" aria-label="Other horses in the arena">
-<option value="0">No other horses</option>
-<option value="1">1 other horse</option>
-<option value="2">2 other horses</option>
-<option value="3" selected>3 other horses</option>
-</select>
+<label class="tog"><input type="checkbox" id="sur" checked> Surprise obstacle</label>
 <label class="tog"><input type="checkbox" id="rays" checked> Scan rays</label>
 <label class="tog"><input type="checkbox" id="speak"> Speak cues aloud</label>
 </div></div>
@@ -101,207 +97,172 @@ dt{color:var(--soft);font-size:13px}dd{margin:0 0 6px;font-variant-numeric:tabul
 <section>
 <h2>What the rider feels</h2>
 <div class="feel">
-<svg id="ring" viewBox="-70 -70 140 140" role="img" aria-label="Eight vibration motors around the head; brighter means stronger"></svg>
+<svg id="ring" viewBox="-70 -70 140 140" role="img" aria-label="Eight vibration motors around the head. Orange means something is close on that side; a gold ring means steer that way."></svg>
 <dl>
-<dt>Nearest horse</dt><dd id="dHorse">none</dd>
+<dt>Next obstacle</dt><dd id="dNext">-</dd>
 <dt>Rail</dt><dd id="dRail">-</dd>
 <dt>Pace</dt><dd id="dPace">-</dd>
-<dt>Route</dt><dd id="dRoute">-</dd>
+<dt>Line</dt><dd id="dLine">-</dd>
 </dl>
 </div>
+<p class="key">Orange: something is close on that side. Gold ring: steer that way.</p>
 </section>
 <section>
 <h2>Map built so far</h2>
 <canvas id="map" aria-label="Occupancy map of the arena built from the scan"></canvas>
-<div class="mapnote"><span>Dark: rail and horses seen</span><span id="cov">0% mapped</span></div>
+<div class="mapnote"><span>Dark: rail and obstacles seen</span><span id="cov">0% mapped</span></div>
 </section>
 <section>
 <h2>Cue log</h2>
 <ul id="log" aria-live="polite"></ul>
 </section>
-<p class="foot">This is a simulation made to show how Vantage would guide a rider. The arena, the other horses, sensor ranges and cue timings are modelled here; nothing on this page is recorded from a Halo unit.</p>
+<p class="foot">This is a simulation made to show how Vantage would guide a rider. The arena, the course, sensor ranges and cue timings are modelled here; nothing on this page is recorded from a Halo unit.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
-const W=40,H=20,M=2.5; // arena metres, margin
+const W=40,H=20;
 const P=new URLSearchParams(location.search);
-const PACE={walk:1.6,trot:3.5,canter:5.5};
-let pace='trot',speed=PACE.trot,running=!matchMedia('(prefers-reduced-motion: reduce)').matches,nHorses=3,showRays=true,speak=false;
-if(P.get('paused')==='1')running=false;
-if(P.get('pace')&&PACE[P.get('pace')]){pace=P.get('pace');speed=PACE[pace]}
-if(P.get('horses'))nHorses=+P.get('horses');
+const PACE={walk:1.7,trot:3.4,canter:5.2},STRIDE={walk:1.8,trot:2.6,canter:3.4};
+let pace=PACE[P.get('pace')]?P.get('pace'):'walk',speed=PACE[pace],running=!matchMedia('(prefers-reduced-motion: reduce)').matches&&P.get('paused')!=='1',showRays=true,speak=false,surprise=P.get('surprise')!=='0';
 
-// ---------- route ----------
-function rrect(x0,y0,x1,y1,r,step){
- const pts=[],mid=(y0+y1)/2;
- const line=(ax,ay,bx,by)=>{const d=Math.hypot(bx-ax,by-ay),n=Math.max(1,Math.round(d/step));for(let i=0;i<n;i++){const t=i/n;pts.push([ax+(bx-ax)*t,ay+(by-ay)*t,'track'])}};
- const arc=(cx,cy,a0,a1)=>{const n=Math.max(2,Math.round(r*Math.abs(a1-a0)/step));for(let i=0;i<n;i++){const a=a0+(a1-a0)*i/n;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a),'corner'])}};
- const D=Math.PI/180;
- line(x0,mid,x0,y0+r);arc(x0+r,y0+r,180*D,270*D);
- line(x0+r,y0,x1-r,y0);arc(x1-r,y0+r,270*D,360*D);
- line(x1,y0+r,x1,y1-r);arc(x1-r,y1-r,0,90*D);
- line(x1-r,y1,x0+r,y1);arc(x0+r,y1-r,90*D,180*D);
- line(x0,y1-r,x0,mid);
- return pts;
-}
-function circle(cx,cy,r,a0,step,tag){const pts=[],n=Math.round(2*Math.PI*r/step);for(let i=0;i<n;i++){const a=a0+2*Math.PI*i/n;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a),tag])}return pts}
+// ---------- course ----------
 function mkPath(raw){
  const pts=raw.map(p=>({x:p[0],y:p[1],seg:p[2],s:0}));let s=0;
  for(let i=1;i<pts.length;i++){s+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);pts[i].s=s}
- const L=s+Math.hypot(pts[0].x-pts.at(-1).x,pts[0].y-pts.at(-1).y);
- return{pts,L};
+ return{pts,L:s+Math.hypot(pts[0].x-pts.at(-1).x,pts[0].y-pts.at(-1).y)};
 }
 function at(path,s){
  const{pts,L}=path;s=((s%L)+L)%L;
  let lo=0,hi=pts.length-1;
  while(lo<hi){const m=(lo+hi+1)>>1;if(pts[m].s<=s)lo=m;else hi=m-1}
  const a=pts[lo],b=pts[(lo+1)%pts.length],seg=(b.s||L)-a.s,t=seg>0?(s-a.s)/seg:0;
- return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,seg:a.seg,i:lo};
+ return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,seg:a.seg};
 }
 function tangent(path,s){const a=at(path,s-.3),b=at(path,s+.3),d=Math.hypot(b.x-a.x,b.y-a.y)||1;return{x:(b.x-a.x)/d,y:(b.y-a.y)/d}}
 function inward(p,t){const c={x:W/2-p.x,y:H/2-p.y};let n={x:-t.y,y:t.x};if(n.x*c.x+n.y*c.y<0)n={x:t.y,y:-t.x};return n}
 
-const STEP=.1;
-const track=rrect(1.5,1.5,W-1.5,H-1.5,3,STEP);
-let eIdx=0,best=1e9;track.forEach((p,i)=>{if(p[2]==='track'&&Math.abs(p[1]-1.5)<.01){const d=Math.abs(p[0]-20);if(d<best){best=d;eIdx=i}}});
-const route=mkPath([...track.slice(0,eIdx),...circle(20,10,8.5,-Math.PI/2,STEP,'circle'),...track.slice(eIdx)]);
-const trackPath=mkPath(track);
-const revPath=mkPath([...track].reverse());
-const circleStart=route.pts.find(p=>p.seg==='circle').s;
+// one clockwise lap: top straight (halt box, slalom), half circle at C, bottom straight (poles, gate), half circle at A
+const STEP=.1,YT=4.5,YB=15.5,XL=7.5,XR=32.5,RAD=5.5,SL0=13,SL1=29,raw=[];
+for(let x=XL;x<SL0;x+=STEP)raw.push([x,YT,'top']);
+for(let x=SL0;x<SL1;x+=STEP)raw.push([x,YT+1.2*Math.sin(Math.PI*(x-SL0)/4)*Math.min(1,(x-SL0)/2,(SL1-x)/2),'slalom']);
+for(let x=SL1;x<XR;x+=STEP)raw.push([x,YT,'top']);
+for(let a=-Math.PI/2;a<Math.PI/2;a+=STEP/RAD)raw.push([XR+RAD*Math.cos(a),10+RAD*Math.sin(a),'turn']);
+for(let x=XR;x>XL;x-=STEP)raw.push([x,YB,'bottom']);
+for(let a=Math.PI/2;a<1.5*Math.PI;a+=STEP/RAD)raw.push([XL+RAD*Math.cos(a),10+RAD*Math.sin(a),'turn']);
+const route=mkPath(raw),L=route.L;
+const sAt=(x,y)=>{let b=0,bd=1e9;for(const p of route.pts){const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;b=p.s}}return b};
 
-// ---------- other horses ----------
-const HORSES=[
- {name:'Grey mare, coming the other way',coat:'#c3c7cc',path:revPath,s:revPath.L*0.62,v:3.0},
- {name:'Bay gelding, circling at C',coat:'#7a4b2a',path:mkPath(circle(31,10,5,0,STEP,'c')),s:0,v:2.6},
- {name:'Chestnut, halted near K',coat:'#a35a2c',fixed:{x:12.5,y:12.4,h:-Math.PI/2}}
-];
-const R_HORSE=1.0;
-
-// ---------- state ----------
-const st={s:0,off:0,offT:0,t:0,trail:[],avoid:null,near:new Set(),lastCue:-9,lastKey:'',spoken:{},lap:0,prevS:0};
-const GX=80,GY=40,grid=new Float32Array(GX*GY);
-let pose={x:0,y:0,h:0},hits=[],sectors=new Array(8).fill(0),railSec=new Array(8).fill(9),horseSec=new Array(8).fill(9);
+const CONES=[15,19,23,27].map(x=>({x,y:YT,r:.2,h:.45}));
+const POLES=[27,25.7,24.4,23.1].map(x=>({x,y0:YB-1.5,y1:YB+1.5}));
+const GATE=[-1,1].map(k=>({x:12,y:YB+k*1.25,r:.3,h:1.3}));
+const BOX={x:9.9,y:YT,half:1.3};
+const COACH={x:20,y:10,r:.3,h:1.7};
+const sur={on:false,x:0,y:0,r:.38,h:.55,hz:true,n:0};
+const SUR_AT=[0,-.6,.55,.2];
+const S={box:sAt(BOX.x,YT),enter:sAt(SL0,YT),cone:CONES.map(c=>sAt(c.x,c.y+(Math.sin(Math.PI*(c.x-SL0)/4)>0?1.2:-1.2))),turnC:sAt(XR,YT),pole0:sAt(POLES[0].x,YB),poleN:sAt(POLES[3].x,YB),gate:sAt(12,YB),turnA:sAt(XL,YB)};
 const MARKERS=[['A',-.9,10],['K',6,-.9],['E',20,-.9],['H',34,-.9],['C',W+.9,10],['M',34,H+.9],['B',20,H+.9],['F',6,H+.9]];
 
-function horsePoses(){
- return HORSES.slice(0,nHorses).map((h,i)=>{
-  if(h.fixed)return{x:h.fixed.x,y:h.fixed.y,h:h.fixed.h,i,name:h.name,coat:h.coat};
-  const p=at(h.path,h.s),t=tangent(h.path,h.s);return{x:p.x,y:p.y,h:Math.atan2(t.y,t.x),i,name:h.name,coat:h.coat};
- });
-}
+// ---------- state ----------
+const st={s:S.box+.6,u:0,pu:0,off:0,offT:0,drift:0,t:0,trail:[],halt:0,ramp:0,boxDone:true,dr:0,avoiding:false,avCue:false,avDist:0,steerDir:0,steerT:0,lastCue:-9,lastDur:0,round:0,mul:1};
+const GX=80,GY=40,grid=new Float32Array(GX*GY);
+st.u=st.pu=st.s;
+let pose={x:0,y:0,h:0},hits=[],sectors=new Array(8).fill(0);
 const railDist=p=>Math.min(p.x,W-p.x,p.y,H-p.y);
 const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
 const side=rel=>Math.abs(rel)<Math.PI/4?'ahead':Math.abs(rel)>3*Math.PI/4?'behind':rel>0?'on your right':'on your left';
+function railRel(){const ds=[[pose.y,-Math.PI/2],[W-pose.x,0],[H-pose.y,Math.PI/2],[pose.x,Math.PI]];ds.sort((a,b)=>a[0]-b[0]);return wrap(ds[0][1]-pose.h)}
+const ahead=s=>((s-st.u)%L+L)%L;
+const crossed=s=>{const a=((s-st.pu)%L+L)%L;return a>0&&a<=((st.u-st.pu)%L+L)%L};
+const strides=d=>{const n=Math.max(1,Math.round(d/STRIDE[pace]));return n+(n===1?' stride':' strides')};
+const steer=d=>{st.steerDir=d;st.steerT=d?1.5:0};
 
 // ---------- cues ----------
 const logEl=document.getElementById('log'),cueEl=document.getElementById('cue'),whyEl=document.getElementById('cueWhy');
-const fmt=t=>`${String(Math.floor(t/60)).padStart(1,'0')}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 function say(kind,text,why,prio){
  const gap=st.t-st.lastCue;
- if(gap<(prio>=3?.6:1.4))return false;
- if(st.lastKey===kind+text&&gap<4)return false;
- st.lastCue=st.t;st.lastKey=kind+text;
+ if(gap<(prio>=3?.3:st.lastDur*(speak?1:.7)))return false;
+ st.lastCue=st.t;st.lastDur=Math.min(3.4,.45+text.split(' ').length*.3);
  cueEl.textContent=text;whyEl.textContent=why;
  const li=document.createElement('li');
  li.innerHTML=`<time>${fmt(st.t)}</time><b class="k-${kind}">${kind}</b><span></span>`;
  li.lastChild.textContent=text;
  logEl.prepend(li);while(logEl.children.length>40)logEl.lastChild.remove();
- if(speak&&!st.fast){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=1.1;speechSynthesis.speak(u)}catch(e){}}
+ if(speak&&!st.fast)speakCue(text,prio);
  return true;
 }
+// calls tied to places on the course: each fires a set time before its obstacle and is dropped if the rider has passed
+const EV=[];
+const ev=(kind,prio,at,leadT,minLead,maxLead,text,why,fx)=>EV.push({kind,prio,at,leadT,minLead,maxLead,text,why,fx,armed:true});
+ev('Halt',2,S.box,3.2,5,9,d=>`Halt box in ${strides(d)}. Stay straight.`,'Vantage knows where the box is on its map and calls it early, so the rider can prepare the horse.');
+ev('Slalom',2,S.cone[0],3.5,2,5,()=>'Slalom, four cones. First on your left.','The scan has found four cones in a line. Each bend is called as the rider passes a cone.');
+CONES.forEach((c,i)=>ev('Slalom',2,S.cone[i],0,.5,.5,()=>['Bend left.','Bend right.','Bend left.','Straighten.'][i],'The motor on that side of the head pulses with the call, so the rider feels which way to bend.',()=>steer(i===3?0:i%2?1:-1)));
+ev('Turn',1,S.turnC,2.2,3,7,()=>'Right turn, half circle.','Turns are called a few strides early.');
+ev('Poles',2,S.pole0,3.2,4.5,5.2,d=>`Four poles in ${strides(d)}. Straight and centred.`,'Ground poles are low, so the depth sensor angled at the ground picks them up.');
+ev('Gate',2,S.gate,3.2,3,4,d=>`Gate in ${strides(d)}, two metres wide. Lined up.`,'Vantage measures the gap between the two wings and checks the rider is centred before they reach it.');
+ev('Gate',1,S.gate+.9,0,.3,.3,()=>'Through the gate.','Both wings passed at the same distance.');
+ev('Turn',1,S.turnA,2.2,3,6,()=>'Right turn, half circle.','Turns are called a few strides early.');
 
 // ---------- sim step ----------
 function step(dt){
- st.t+=dt;
- HORSES.forEach(h=>{if(!h.fixed)h.s+=h.v*dt});
- const hp=horsePoses();
- // path planning: look along the route for horses in the corridor
- let target=0,avoid=null;
- for(const h of hp){
-  let md=1e9,mp=null,ms=0;
-  for(let d=-3;d<=12;d+=.5){const p=at(route,st.s+d),dd=Math.hypot(h.x-p.x,h.y-p.y);if(dd<md){md=dd;mp=p;ms=d}}
-  if(md<1.9){
-   const t=tangent(route,st.s+ms),n=inward(mp,t),lat=(h.x-mp.x)*n.x+(h.y-mp.y)*n.y;
-   const outMax=Math.max(0,Math.min(2.5,railDist(mp)-.8));
-   const onTrack=railDist(h)<2.6;
-   const want=!onTrack&&lat>0&&outMax>=1.2?-Math.min(2.2,outMax):2.4;
-   if(!avoid||Math.abs(ms)<Math.abs(avoid.ms)){avoid={h,ms,dir:want>0?'inside':'outside'};target=want}
-  }
+ st.t+=dt;st.steerT=Math.max(0,st.steerT-dt);
+ // halt in the box, then set off again
+ const dBox=ahead(S.box);let mul=1;
+ if(st.halt>0){mul=0;st.halt-=dt;if(st.halt<=0){st.ramp=0;st.boxDone=true;say('Halt',pace==='walk'?'Walk on.':pace==='trot'?'Trot on.':'Canter on.','Round complete. The rider sets off for the next one.',3)}}
+ else{
+  if(dBox>L/2&&dBox<L-3)st.boxDone=false;
+  if(!st.boxDone&&dBox<.12){st.halt=2.8;st.round++;mul=0;say('Halt','Halted, square in the box.','Vantage confirms the horse is standing inside the four poles.',3)}
+  else{if(!st.boxDone&&dBox<3)mul=Math.max(.3,dBox/3);st.ramp=Math.min(1,st.ramp+dt/1.2);mul*=.3+.7*st.ramp}
  }
- st.offT=target;
- const rate=1.7*dt;st.off+=Math.max(-rate,Math.min(rate,st.offT-st.off));
- st.prevS=st.s;st.s+=speed*dt;
- if(Math.floor(st.s/route.L)>Math.floor(st.prevS/route.L))st.lap++;
+ st.mul=mul;st.pu=st.u;st.s+=speed*mul*dt;st.u=((st.s%L)+L)%L;
+ // the surprise object appears on the far turn once the rider is in the slalom, and is cleared after the gate
+ if(!surprise)sur.on=false;
+ else if(crossed(S.enter)){const a=SUR_AT[sur.n++%SUR_AT.length];sur.x=XR+RAD*Math.cos(a);sur.y=10+RAD*Math.sin(a);sur.on=true}
+ if(crossed(S.gate))sur.on=false;
+ // path planning: move the line inside when the surprise object sits on it
+ st.avoiding=false;st.offT=0;
+ if(sur.on){let md=1e9,ms=0;for(let d=-3;d<=13;d+=.5){const q=at(route,st.s+d),dd=Math.hypot(sur.x-q.x,sur.y-q.y);if(dd<md){md=dd;ms=d}}
+  if(md<1.9&&ms<=Math.max(7,speed*3.2)){st.avoiding=true;st.avDist=ms;st.offT=2.3}}
+ const rate=Math.max(.8,speed*.5)*dt;st.off+=Math.max(-rate,Math.min(rate,st.offT-st.off));
  const p=at(route,st.s),t=tangent(route,st.s),n=inward(p,t);
- const lim=Math.max(0,railDist(p)-1);if(st.off<-lim)st.off=-lim;
- pose={x:p.x+n.x*st.off,y:p.y+n.y*st.off,h:Math.atan2(t.y,t.x),seg:p.seg};
+ st.drift=p.seg==='bottom'&&p.x<21.5&&p.x>17.5?.75*Math.sin(Math.PI*(21.5-p.x)/4):0;
+ const off=st.off+st.drift;
+ pose={x:p.x+n.x*off,y:p.y+n.y*off,h:Math.atan2(t.y,t.x),seg:p.seg};
  st.trail.push([pose.x,pose.y]);if(st.trail.length>400)st.trail.shift();
 
  // scan: 72 rays, 10 m
- hits=[];railSec.fill(9);horseSec.fill(9);
+ const objs=[...CONES,...GATE,COACH];if(sur.on)objs.push(sur);
+ const near=[new Array(8).fill(9),new Array(8).fill(9),new Array(8).fill(9)];
+ hits=[];
  for(let k=0;k<72;k++){
   const rel=k*5*Math.PI/180,a=pose.h+rel,dx=Math.cos(a),dy=Math.sin(a);
-  let best=10,what=null;
-  const ts=[dx<0?-pose.x/dx:dx>0?(W-pose.x)/dx:1e9,dy<0?-pose.y/dy:dy>0?(H-pose.y)/dy:1e9];
-  for(const tt of ts)if(tt>0&&tt<best){best=tt;what='rail'}
-  for(const h of hp){const fx=h.x-pose.x,fy=h.y-pose.y,b=fx*dx+fy*dy,c=fx*fx+fy*fy-R_HORSE*R_HORSE,disc=b*b-c;if(disc>=0){const tt=b-Math.sqrt(disc);if(tt>0&&tt<best){best=tt;what='horse'}}}
-  hits.push({a,d:best,what});
-  const sec=Math.round(wrap(rel)/(Math.PI/4)+8)%8;
-  if(what==='rail')railSec[sec]=Math.min(railSec[sec],best);
-  if(what==='horse')horseSec[sec]=Math.min(horseSec[sec],best);
-  // map update
-  for(let r=0;r<Math.min(best,10);r+=.25){const gx=Math.floor((pose.x+dx*r)*2),gy=Math.floor((pose.y+dy*r)*2);if(gx>=0&&gy>=0&&gx<GX&&gy<GY){const j=gy*GX+gx;grid[j]=Math.max(-2,grid[j]-.12)}}
-  if(what){const ex=pose.x+dx*(best+.05),ey=pose.y+dy*(best+.05);const gx=Math.min(GX-1,Math.max(0,Math.floor(ex*2))),gy=Math.min(GY-1,Math.max(0,Math.floor(ey*2)));const j=gy*GX+gx;grid[j]=Math.min(3,grid[j]+.9)}
+  let best=10,what=null,hh=.04;
+  for(const tt of[dx<0?-pose.x/dx:dx>0?(W-pose.x)/dx:1e9,dy<0?-pose.y/dy:dy>0?(H-pose.y)/dy:1e9])if(tt>0&&tt<best){best=tt;what='rail';hh=.22}
+  for(const o of objs){const fx=o.x-pose.x,fy=o.y-pose.y,b=fx*dx+fy*dy,disc=b*b-(fx*fx+fy*fy-o.r*o.r);if(disc>=0){const tt=b-Math.sqrt(disc);if(tt>0&&tt<best){best=tt;what=o.hz?'hz':'obj';hh=o.h*.7}}}
+  hits.push({a,d:best,what,h:hh});
+  const sec=Math.round(wrap(rel)/(Math.PI/4)+8)%8,c=what==='rail'?0:what==='obj'?1:what==='hz'?2:-1;
+  if(c>=0)near[c][sec]=Math.min(near[c][sec],best);
+  for(let r=0;r<best;r+=.25){const gx=Math.floor((pose.x+dx*r)*2),gy=Math.floor((pose.y+dy*r)*2);if(gx>=0&&gy>=0&&gx<GX&&gy<GY){const j=gy*GX+gx;grid[j]=Math.max(-2,grid[j]-.12)}}
+  if(what){const gx=Math.min(GX-1,Math.max(0,Math.floor((pose.x+dx*(best+.05))*2))),gy=Math.min(GY-1,Math.max(0,Math.floor((pose.y+dy*(best+.05))*2))),j=gy*GX+gx;grid[j]=Math.min(3,grid[j]+.9)}
  }
- for(let i=0;i<8;i++){
-  const hI=Math.max(0,Math.min(1,(4-horseSec[i])/3)),rI=Math.max(0,Math.min(1,(1.1-railSec[i])/.6));
-  sectors[i]=Math.max(hI,rI);
- }
+ for(let i=0;i<8;i++)sectors[i]=Math.max(0,Math.min(1,Math.max((1.1-near[0][i])/.6,(2.2-near[1][i])/1.2,(4.5-near[2][i])/3.5)));
 
- // ---- cues, highest priority first ----
- const near=new Set();
- for(const h of hp){const d=Math.hypot(h.x-pose.x,h.y-pose.y)-R_HORSE;if(d<5)near.add(h.i)}
- let spoke=false;
- if(avoid&&st.avoid!==avoid.h.i){
-  const d=Math.max(0,Math.hypot(avoid.h.x-pose.x,avoid.h.y-pose.y)-R_HORSE),rel=wrap(Math.atan2(avoid.h.y-pose.y,avoid.h.x-pose.x)-pose.h);
-  spoke=say('Horse',`Horse ${side(rel)}, ${d.toFixed(0)} m. Move to the ${avoid.dir}.`,`Depth scan found ${avoid.h.name[0].toLowerCase()+avoid.h.name.slice(1)} in the planned line, so the route shifts to the ${avoid.dir}.`,3);
-  if(spoke)st.avoid=avoid.h.i;
- }
- if(!avoid&&st.avoid!==null){if(say('Clear','Clear. Back to the track.','Nothing left in the planned line; the route eases back.',2))st.avoid=null}
- if(!spoke)for(const i of near)if(!st.near.has(i)){
-  const h=hp.find(x=>x.i===i),d=Math.max(0,Math.hypot(h.x-pose.x,h.y-pose.y)-R_HORSE),rel=wrap(Math.atan2(h.y-pose.y,h.x-pose.x)-pose.h);
-  if(say('Horse',`Horse ${side(rel)}, ${d.toFixed(0)} m.`,`${h.name}. The motors on that side of the head buzz harder as it gets closer.`,3)){spoke=true;break}
- }
- st.near=near;
- const rd=railDist(pose);
- if(!spoke&&rd<.9)spoke=say('Rail',`Rail close ${side(railRel())}.`,'Drifting toward the rail; ease away from it.',2);
- if(!spoke){
-  const toCircle=((circleStart-st.s)%route.L+route.L)%route.L;
-  if(toCircle>0&&toCircle<6&&st.spoken.circle!==st.lap){if(say('Circle','20 metre circle at E. Turn in 5 m.','Path planning knows the exercise and calls the turn a few strides early.',1)){st.spoken.circle=st.lap;spoke=true}}
- }
- if(!spoke&&pose.seg==='track'){
-  const t0=tangent(route,st.s),t1=tangent(route,st.s+5),turn=Math.asin(Math.max(-1,Math.min(1,t0.x*t1.y-t0.y*t1.x)));
-  const key='corner'+Math.round(at(route,st.s+5).x)+Math.round(at(route,st.s+5).y>10);
-  if(Math.abs(turn)>.5&&at(route,st.s+5).seg==='corner'&&st.spoken.c!==Math.round(st.s/6)){
-   if(say('Turn',`Corner in 4 m, turning ${turn>0?'right':'left'}.`,'The route ahead bends; the call comes early enough to prepare the horse.',1)){st.spoken.c=Math.round(st.s/6);spoke=true}
-  }
- }
- if(!spoke)for(const[L,mx,my]of MARKERS){
-  const d=Math.hypot(mx-pose.x,my-pose.y),rel=wrap(Math.atan2(my-pose.y,mx-pose.x)-pose.h);
-  if(d<5.5&&Math.abs(rel)<1.7&&(st.spoken[L]||-99)<st.t-8){
-   if(say('Marker',`${L}, ${rel>0?'right':'left'}.`,`The camera reads the letter board at ${L}, the way a caller would call it.`,0)){st.spoken[L]=st.t;spoke=true;break}
-  }
+ // ---- cues: hazards first, then line keeping, then the course calls ----
+ if(st.avoiding&&!st.avCue&&say('Object',`New object on your line, ${strides(Math.max(1,st.avDist))}. Pass on the inside.`,'This object is not on the course map. The live scan found it, and the route moves around it.',3)){st.avCue=true;steer(1)}
+ if(!st.avoiding&&st.avCue&&st.off<1.3&&say('Clear','Clear. Back on your line.','Nothing is left in the way, so the route eases back to the planned line.',2))st.avCue=false;
+ if(!st.drift)st.dr=0;
+ else if(!st.dr&&st.drift>.4&&say('Line','Drifting right. Ease left.','Vantage tracks the rider against the planned line and catches a drift early, before the gate.',3)){st.dr=1;steer(-1)}
+ else if(st.dr===1&&st.drift<.14&&say('Line','On your line.','The correction worked; the rider is back in the middle of the line.',2))st.dr=2;
+ for(const e of EV){
+  const d=ahead(e.at);
+  if(d>L/2){e.armed=true;continue}
+  if(e.armed&&d<=Math.min(e.maxLead,Math.max(e.minLead,e.leadT*speed))&&st.halt<=0&&say(e.kind,e.text(d),e.why,e.prio)){e.armed=false;e.fx&&e.fx()}
  }
 }
-function railRel(){
- const ds=[[pose.y,-Math.PI/2],[W-pose.x,0],[H-pose.y,Math.PI/2],[pose.x,Math.PI]];ds.sort((a,b)=>a[0]-b[0]);
- return wrap(ds[0][1]-pose.h);
-}
-
 // ---------- drawing ----------
 const cv=document.getElementById('arena'),mv=document.getElementById('map'),mx=mv.getContext('2d'),tag=document.getElementById('tag'),hero=document.querySelector('.hero'),hint=document.querySelector('.hint');
-let view=['overview','follow','top'].includes(P.get('view'))?P.get('view'):'overview',az=+(P.get('az')||-.4),el=+(P.get('el')||.33),G=null,turned=false;
+let view=['overview','follow','top','close'].includes(P.get('view'))?P.get('view'):'overview',az=+(P.get('az')||-.4),el=+(P.get('el')||.33),G=null,turned=false;
 const X3=x=>x-W/2,Z3=y=>y-H/2;
 function planned(){const out=[];for(let d=0;d<=14;d+=.4){const p=at(route,st.s+d),t=tangent(route,st.s+d),n=inward(p,t),o=st.off+(st.offT-st.off)*Math.min(1,d/4);out.push([p.x+n.x*o,p.y+n.y*o])}return out}
 
@@ -338,7 +299,7 @@ function init3d(){
   for(let i=0;i<26000;i++){x.fillStyle=Math.random()<.5?'rgba(90,66,30,.07)':'rgba(255,240,205,.07)';x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2.5,1+Math.random()*2.5)}
   x.strokeStyle='rgba(98,72,36,.05)';x.lineWidth=2;for(let y=.5;y<H;y+=.5){x.beginPath();x.moveTo(0,y*k);x.lineTo(w,y*k);x.stroke()}
   x.lineCap=x.lineJoin='round';
-  for(const[lw,a]of[[2.4,.04],[1.1,.05]]){x.strokeStyle=`rgba(96,70,34,${a})`;x.lineWidth=lw*k;x.beginPath();trackPath.pts.forEach((p,i)=>i?x.lineTo(p.x*k,p.y*k):x.moveTo(p.x*k,p.y*k));x.closePath();x.stroke();x.beginPath();x.arc(20*k,10*k,8.5*k,0,7);x.stroke()}});
+  for(const[lw,a]of[[2.4,.04],[1.1,.05]]){x.strokeStyle=`rgba(96,70,34,${a})`;x.lineWidth=lw*k;x.beginPath();route.pts.forEach((p,i)=>i?x.lineTo(p.x*k,p.y*k):x.moveTo(p.x*k,p.y*k));x.closePath();x.stroke()}});
  const sand=new T.Mesh(new T.PlaneGeometry(W,H).rotateX(-Math.PI/2),new T.MeshStandardMaterial({map:sandT,roughness:1}));add(sand,0,1);
 
  // boards, letters, hedges
@@ -396,35 +357,49 @@ function init3d(){
    const s=new T.Sprite(new T.SpriteMaterial({map:glow,color:C('#ffcf6a'),blending:T.AdditiveBlending,depthWrite:false,transparent:true,opacity:.5}));s.scale.set(.75,.75,1);s.position.set(0,2.67,0);g.add(s)}
   scene.add(g);return{g,legs}}
  const heroH=mkHorse('#3b4049','#14161a','#f4efe3','#dab76d',true);
- const others=[mkHorse('#c9cdd2','#8a8f96','#1d2a44','#f4efe3'),mkHorse('#6b3f22','#20140c','#1d2a44','#f4efe3'),mkHorse('#a55a2a','#5c2f14','#3a1f24','#f4efe3')];
+ // the course: cones, striped ground poles, halt box, gate wings, the coach and the surprise object
+ const coneM=std('#e9792b',.6),stripeM=new T.MeshStandardMaterial({map:tex(8,64,(x,w,h)=>{for(let i=0;i<5;i++){x.fillStyle=i%2?'#1f5a45':'#f4efe3';x.fillRect(0,i*h/5,w,h/5+1)}}),roughness:.55}),brass=std('#dab76d',.45,.4);
+ for(const c of CONES){const g=new T.Group();g.position.set(X3(c.x),0,Z3(c.y));g.add(part(new T.ConeGeometry(.2,.5,18),coneM,0,.27,0),part(new T.BoxGeometry(.46,.04,.46),coneM,0,.02,0),part(cyl(.075,.115,.1),white,0,.3,0));scene.add(g)}
+ const gpole=(x,z,len,alongX)=>{const m=part(new T.CylinderGeometry(.06,.06,len,12),stripeM,x,.07,z);m.rotation.set(alongX?0:Math.PI/2,0,alongX?Math.PI/2:0);m.receiveShadow=true;scene.add(m)};
+ for(const q of POLES)gpole(X3(q.x),Z3((q.y0+q.y1)/2),q.y1-q.y0);
+ for(const k of[-1,1]){gpole(X3(BOX.x),Z3(BOX.y)+k*BOX.half,BOX.half*2,true);gpole(X3(BOX.x)+k*BOX.half,Z3(BOX.y),BOX.half*2)}
+ for(const q of GATE){const g=new T.Group();g.position.set(X3(q.x),0,Z3(q.y));g.add(part(new T.BoxGeometry(.5,.06,.62),white,0,.03,0),part(new T.BoxGeometry(.1,1.3,.56),white,0,.68,0),part(new T.BoxGeometry(.16,.07,.64),brass,0,1.36,0));scene.add(g)}
+ {const g=new T.Group(),jk=std('#1d2a44',.75),tr=std('#e9e3d4',.8);g.position.set(X3(COACH.x),0,Z3(COACH.y));g.rotation.y=.6;
+  for(const z of[-1,1])g.add(part(cyl(.07,.06,.86),tr,0,.43,z*.09),part(cyl(.045,.04,.56),jk,0,1.16,z*.25));
+  g.add(part(cyl(.17,.15,.6),jk,0,1.17,0,[1,1,1.2]),part(geoS,skin,0,1.62,0,[.115,.125,.115]),part(cyl(.125,.125,.05),jk,0,1.73,0));scene.add(g)}
+ const surG=new T.Group(),surRing=new T.Mesh(new T.RingGeometry(.62,.8,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:C('#ff8a2a'),transparent:true,opacity:.8,depthWrite:false,side:T.DoubleSide,toneMapped:false}));
+ surRing.position.y=.08;surRing.renderOrder=4;surG.add(part(cyl(.34,.26,.5),std('#c9402b',.5),0,.25,0),part(new T.TorusGeometry(.34,.025,8,24).rotateX(Math.PI/2),std('#2a2f33',.4,.6),0,.5,0),surRing);surG.visible=false;scene.add(surG);
 
  // scan
  const dyn=(n,mk)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(n*3),3));const m=mk(g);m.frustumCulled=false;scene.add(m);return m};
  const lineM=(col,op)=>new T.LineBasicMaterial({color:C(col),transparent:true,opacity:op,depthWrite:false,toneMapped:false});
  const ptM=(col,size)=>new T.PointsMaterial({map:glow,color:C(col),size,transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false});
- const rayR=dyn(144,g=>new T.LineSegments(g,lineM('#9ffbee',.55))),rayH=dyn(144,g=>new T.LineSegments(g,lineM('#ffab5c',.95)));
+ const rays=dyn(144,g=>{g.setAttribute('color',new T.BufferAttribute(new Float32Array(144*4),4));return new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,toneMapped:false}))}),rayCol=[C('#9ffbee'),C('#ffab5c')];
  const ptR=dyn(72,g=>new T.Points(g,ptM('#7ff3e3',.55))),ptH=dyn(72,g=>new T.Points(g,ptM('#ff9a3d',.9)));
  const fan=dyn(73,g=>{const ix=[];for(let k=1;k<=72;k++)ix.push(0,k,k%72+1);g.setIndex(ix);return new T.Mesh(g,new T.MeshBasicMaterial({color:C('#5fe0d0'),transparent:true,opacity:.1,depthWrite:false,side:T.DoubleSide,toneMapped:false}))});fan.renderOrder=1;
  const trail=dyn(800,g=>{const ix=[];for(let i=0;i<399;i++){const a=2*i;ix.push(a,a+1,a+2,a+1,a+3,a+2)}g.setIndex(ix);return new T.Mesh(g,new T.MeshBasicMaterial({color:C('#f3cf86'),transparent:true,opacity:.4,depthWrite:false,side:T.DoubleSide,toneMapped:false}))});trail.renderOrder=2;
  const dash=new T.InstancedMesh(new T.PlaneGeometry(.52,.2).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:C('#ffe09a'),toneMapped:false,depthWrite:false,transparent:true}),20);dash.frustumCulled=false;dash.renderOrder=3;scene.add(dash);
  const hap=new T.Group(),arcs=[];scene.add(hap);
  for(let i=0;i<8;i++){const m=new T.Mesh(new T.RingGeometry(1.8,2.02,12,1,-.33,.66).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:C('#ff8a2a'),transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,toneMapped:false}));m.rotation.y=-i*Math.PI/4;m.renderOrder=4;hap.add(m);arcs.push(m)}
+ const steerArcs=[1,-1].map(k=>{const m=new T.Mesh(new T.RingGeometry(2.3,2.8,16,1,-.5,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:C('#ffd879'),transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,toneMapped:false}));m.rotation.y=-k*Math.PI/2;m.renderOrder=4;m.visible=false;hap.add(m);return m});
  document.fonts&&document.fonts.ready.then(()=>{letters.forEach(t=>t.paint());draw()});
- return{T,renderer,scene,cam,masts,heroH,others,rayR,rayH,ptR,ptH,fan,trail,dash,hap,arcs,dummy:new T.Object3D(),fx:1,fz:0,v:new T.Vector3()};
+ return{T,renderer,scene,cam,masts,heroH,surG,surRing,steerArcs,rays,rayCol,ptR,ptH,fan,trail,dash,hap,arcs,dummy:new T.Object3D(),fx:1,fz:0,v:new T.Vector3()};
 }
 function gait(h,ph,amp){h.legs.forEach((l,i)=>{const p=ph+(i===0||i===3?0:Math.PI);l.hip.rotation.z=Math.sin(p)*amp;l.knee.rotation.z=-Math.max(0,Math.cos(p))*amp*(l.front?1.9:.9)});h.g.position.y=amp?Math.abs(Math.sin(ph))*.05:0}
 function draw3d(dt){
- const{renderer,scene,cam}=G,w=hero.clientWidth,h=hero.clientHeight,hp=horsePoses(),ox=X3(pose.x),oz=Z3(pose.y),oy=2.67;
- G.others.forEach((o,i)=>{const q=hp[i];o.g.visible=!!q;if(q){o.g.position.set(X3(q.x),0,Z3(q.y));o.g.rotation.y=-q.h;gait(o,HORSES[i].fixed?0:HORSES[i].s*2.4,HORSES[i].fixed?0:.36)}});
- G.heroH.g.position.set(ox,0,oz);G.heroH.g.rotation.y=-pose.h;gait(G.heroH,st.s*2.4,{walk:.26,trot:.4,canter:.5}[pace]);
+ const{renderer,scene,cam}=G,w=hero.clientWidth,h=hero.clientHeight,ox=X3(pose.x),oz=Z3(pose.y),oy=2.67;
+ G.surG.visible=sur.on;G.surG.position.set(X3(sur.x),0,Z3(sur.y));G.surRing.material.opacity=.45+.45*Math.sin(st.t*6);
+ G.heroH.g.position.set(ox,0,oz);G.heroH.g.rotation.y=-pose.h;gait(G.heroH,st.s*2*Math.PI/STRIDE[pace],{walk:.26,trot:.4,canter:.5}[pace]*st.mul);
  // scan rays, hit points and the scanned floor
- const pr=G.rayR.geometry.attributes.position.array,ph=G.rayH.geometry.attributes.position.array,qr=G.ptR.geometry.attributes.position.array,qh=G.ptH.geometry.attributes.position.array,fa=G.fan.geometry.attributes.position.array;
- let nr=0,nh=0,cr=0,ch=0;fa[0]=ox;fa[1]=.03;fa[2]=oz;
- hits.forEach((r,k)=>{const hz=r.what==='horse',ex=ox+Math.cos(r.a)*r.d,ez=oz+Math.sin(r.a)*r.d,ey=hz?1.35:r.what?.22:.04,A=hz?ph:pr,i=(hz?nh++:nr++)*6;
-  A[i]=ox;A[i+1]=oy;A[i+2]=oz;A[i+3]=ex;A[i+4]=ey;A[i+5]=ez;
+ const pr=G.rays.geometry.attributes.position.array,pc=G.rays.geometry.attributes.color.array,qr=G.ptR.geometry.attributes.position.array,qh=G.ptH.geometry.attributes.position.array,fa=G.fan.geometry.attributes.position.array;
+ let cr=0,ch=0;fa[0]=ox;fa[1]=.03;fa[2]=oz;
+ hits.forEach((r,k)=>{const hz=r.what==='hz',ex=ox+Math.cos(r.a)*r.d,ez=oz+Math.sin(r.a)*r.d,ey=r.h,i=k*6,c=G.rayCol[hz?1:0],j4=k*8;
+  pr[i]=ox;pr[i+1]=oy;pr[i+2]=oz;pr[i+3]=ex;pr[i+4]=ey;pr[i+5]=ez;
+  pc[j4]=c.r;pc[j4+1]=c.g;pc[j4+2]=c.b;pc[j4+3]=0;pc[j4+4]=c.r;pc[j4+5]=c.g;pc[j4+6]=c.b;pc[j4+7]=hz?1:r.what?.75:.4;
   if(r.what){const B=hz?qh:qr,j=(hz?ch++:cr++)*3;B[j]=ex;B[j+1]=ey;B[j+2]=ez}
   const f=(k+1)*3;fa[f]=ex;fa[f+1]=.03;fa[f+2]=ez});
- for(const[m,n]of[[G.rayR,nr*2],[G.rayH,nh*2],[G.ptR,cr],[G.ptH,ch],[G.fan,216]]){m.geometry.setDrawRange(0,n);m.geometry.attributes.position.needsUpdate=true;m.visible=showRays&&n>0}
+ G.rays.geometry.attributes.color.needsUpdate=true;
+ for(const[m,n]of[[G.rays,144],[G.ptR,cr],[G.ptH,ch],[G.fan,216]]){m.geometry.setDrawRange(0,n);m.geometry.attributes.position.needsUpdate=true;m.visible=showRays&&n>0}
  // planned line
  const pl=planned(),D=G.dummy;let n=0;
  for(let i=0;i+1<pl.length&&n<20;i+=2){const a=pl[i],b=pl[i+1];D.position.set(X3((a[0]+b[0])/2),.07,Z3((a[1]+b[1])/2));D.rotation.set(0,-Math.atan2(b[1]-a[1],b[0]-a[0]),0);D.updateMatrix();G.dash.setMatrixAt(n++,D.matrix)}
@@ -436,17 +411,19 @@ function draw3d(dt){
  G.trail.geometry.setDrawRange(0,Math.max(0,tr.length-1)*6);G.trail.geometry.attributes.position.needsUpdate=true;
  // vibration arcs on the ground around the rider
  G.hap.position.set(ox,.09,oz);G.hap.rotation.y=-pose.h;G.arcs.forEach((m,i)=>{m.material.opacity=sectors[i]*.95;m.visible=sectors[i]>.02});
+ G.steerArcs.forEach((m,i)=>{const on=st.steerT>0&&st.steerDir===(i?-1:1);m.visible=on;m.material.opacity=.35+.6*Math.abs(Math.sin(st.t*8))});
  // camera
  const vt=Math.tan(cam.fov*Math.PI/360),ht=vt*w/h,k=dt?1-Math.exp(-dt*2.6):1;
  G.fx+=(Math.cos(pose.h)-G.fx)*k;G.fz+=(Math.sin(pose.h)-G.fz)*k;
  cam.up.set(0,1,0);
  if(view==='top'){const d=Math.max(24.5/ht,19.2/vt),zo=.08*d*vt;cam.up.set(0,0,-1);cam.position.set(0,d,zo+.01);cam.lookAt(0,0,zo)}
  else if(view==='follow'){cam.position.set(ox-G.fx*9,4.7,oz-G.fz*9);cam.lookAt(ox+G.fx*5,1.5,oz+G.fz*5)}
+ else if(view==='close'){const cf=+(P.get('cf')||5),cs=+(P.get('cs')||3.6);cam.position.set(ox+G.fx*cf-G.fz*cs,+(P.get('ch')||2.1),oz+G.fz*cf+G.fx*cs);cam.lookAt(ox+G.fx*.4,1.75,oz+G.fz*.4)}
  else{const tall=w/h<1.15,a=az+(tall&&!turned?-.85:0),e=tall&&!turned?.52:el,d=tall?Math.max(34,16.5/ht):Math.max(32,26.5/ht);cam.position.set(d*Math.sin(a)*Math.cos(e),d*Math.sin(e),d*Math.cos(a)*Math.cos(e));cam.lookAt(0,tall?0:2.6,0)}
  for(const m of G.masts)m.visible=m.position.x*cam.position.x+m.position.z*cam.position.z<220;
  renderer.render(scene,cam);
  const v=G.v.set(ox,3.25,oz).project(cam);
- tag.hidden=view==='follow'||v.z>1;tag.style.transform=`translate(${((v.x+1)/2*w).toFixed(1)}px,${((1-v.y)/2*h).toFixed(1)}px) translate(-50%,-100%)`;
+ tag.hidden=view==='follow'||view==='close'||v.z>1;tag.style.transform=`translate(${((v.x+1)/2*w).toFixed(1)}px,${((1-v.y)/2*h).toFixed(1)}px) translate(-50%,-100%)`;
 }
 function fit(){
  const dpr=Math.min(2,devicePixelRatio||1);mv.width=Math.round(mv.clientWidth*dpr);mv.height=Math.round(mv.clientHeight*dpr);mx.setTransform(dpr,0,0,dpr,0,0);
@@ -460,14 +437,18 @@ function draw(dt){
   mx.fillStyle=v>.6?'#07130f':v<-.4?'#c9b384':'#1a3b32';mx.fillRect(gx*cw,gy*ch,cw+.5,ch+.5)}
  mx.strokeStyle='rgba(122,84,20,.75)';mx.lineWidth=2;mx.beginPath();st.trail.forEach(([x,y],i)=>i?mx.lineTo(x/W*mw,y/H*mh):mx.moveTo(x/W*mw,y/H*mh));mx.stroke();
  mx.fillStyle='#fff';mx.strokeStyle='#7a5414';mx.lineWidth=2;mx.beginPath();mx.arc(pose.x/W*mw,pose.y/H*mh,4.5,0,2*Math.PI);mx.fill();mx.stroke();
+ mx.strokeStyle='#07130f';mx.lineWidth=2;const seen=(x,y)=>grid[Math.min(GY-1,Math.floor(y*2))*GX+Math.min(GX-1,Math.floor(x*2))]<-.4,ln=(x0,y0,x1,y1)=>{if(seen((x0+x1)/2,(y0+y1)/2)){mx.beginPath();mx.moveTo(x0/W*mw,y0/H*mh);mx.lineTo(x1/W*mw,y1/H*mh);mx.stroke()}};
+ for(const q of POLES)ln(q.x,q.y0,q.x,q.y1);
+ for(const k of[-1,1]){ln(BOX.x-BOX.half,BOX.y+k*BOX.half,BOX.x+BOX.half,BOX.y+k*BOX.half);ln(BOX.x+k*BOX.half,BOX.y-BOX.half,BOX.x+k*BOX.half,BOX.y+BOX.half)}
  document.getElementById('cov').textContent=`${Math.round(known/(GX*GY)*100)}% mapped`;
  // ring and readouts
- ring.querySelectorAll('circle.m').forEach((c,i)=>{c.setAttribute('fill-opacity',(.1+.9*sectors[i]).toFixed(2))});
- let nh=null;for(const hh of horsePoses()){const d=Math.hypot(hh.x-pose.x,hh.y-pose.y)-R_HORSE;if(!nh||d<nh.d)nh={d,rel:wrap(Math.atan2(hh.y-pose.y,hh.x-pose.x)-pose.h)}}
- document.getElementById('dHorse').textContent=nh?`${Math.max(0,nh.d).toFixed(1)} m ${side(nh.rel).replace('on your ','')}`:'none';
+ ring.querySelectorAll('circle.m').forEach((c,i)=>{const sv=st.steerT>0&&((i===2&&st.steerDir>0)||(i===6&&st.steerDir<0));c.setAttribute('fill-opacity',(.1+.9*sectors[i]).toFixed(2));c.setAttribute('stroke',sv?'#ffd879':'#ff9f52');c.setAttribute('stroke-width',sv?5:1.5)});
+ const feats=[['Halt box',S.box],['Slalom',S.cone[0]],['Poles',S.pole0],['Gate',S.gate]];if(sur.on)feats.push(['New object',sAt(sur.x,sur.y)]);
+ let nx=null;for(const[nm,fs]of feats){const d=ahead(fs);if(d<L-1&&(!nx||d<nx.d))nx={nm,d}}
+ document.getElementById('dNext').textContent=st.halt>0?'Halted in the box':`${nx.nm}, ${strides(nx.d)}`;
  document.getElementById('dRail').textContent=`${railDist(pose).toFixed(1)} m ${side(railRel()).replace('on your ','')}`;
  document.getElementById('dPace').textContent=`${pace[0].toUpperCase()+pace.slice(1)}, ${speed} m/s`;
- document.getElementById('dRoute').textContent=pose.seg==='circle'?'20 m circle at E':st.off>.3?'Passing on the inside':st.off<-.3?'Passing on the outside':'On the track';
+ document.getElementById('dLine').textContent=st.off>.3?'Passing the object on the inside':st.drift>.14?`${st.drift.toFixed(1)} m right of the line`:'On the line';
 }
 
 // head ring
@@ -479,15 +460,22 @@ ring.innerHTML=`<circle r="34" fill="none" stroke="currentColor" stroke-opacity=
 const playBtn=document.getElementById('play');
 const setPlay=()=>{playBtn.textContent=running?'Pause':'Play'};
 let last=performance.now();
-playBtn.addEventListener('click',()=>{running=!running;setPlay();last=performance.now()});
+playBtn.addEventListener('click',()=>{running=!running;setPlay();last=performance.now();if(!running)hush()});
+// speech: a new call waits for the one being spoken; only a hazard call interrupts
+let voice=null,pending=null;
+function pickVoice(){const vs=speechSynthesis.getVoices();for(const q of[/Google UK English Female/,/Sonia|Libby|Serena|Kate|Martha/,/Samantha|Karen|Moira/,/en-GB/i,/^en/i]){const v=vs.find(v=>q.test(v.name)||q.test(v.lang));if(v)return v}return null}
+function utter(text){const u=new SpeechSynthesisUtterance(text);voice=voice||pickVoice();if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';u.rate=1.05;
+ u.onend=u.onerror=()=>{const q=pending;pending=null;if(q&&performance.now()-q.t<2200)utter(q.text)};speechSynthesis.speak(u)}
+function speakCue(text,prio){try{const S2=speechSynthesis;if(S2.speaking||S2.pending){if(prio<3){if(!pending||prio>=pending.prio)pending={text,prio,t:performance.now()};return}pending=null;S2.cancel();setTimeout(()=>utter(text),70);return}utter(text)}catch(e){}}
+function hush(){pending=null;try{speechSynthesis.cancel()}catch(e){}}
 const press=(sel,key,val)=>document.querySelectorAll(sel).forEach(x=>x.setAttribute('aria-pressed',x.dataset[key]===val));
 document.querySelectorAll('[data-pace]').forEach(b=>b.addEventListener('click',()=>{pace=b.dataset.pace;speed=PACE[pace];press('[data-pace]','pace',pace);draw()}));
 press('[data-pace]','pace',pace);
 const setView=v=>{view=v;press('[data-view]','view',view);hint.hidden=view!=='overview';cv.style.cursor=view==='overview'?'':'default';draw()};
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
-const hs=document.getElementById('horses');hs.value=String(nHorses);hs.addEventListener('change',()=>{nHorses=+hs.value;draw()});
+const surBox=document.getElementById('sur');surBox.checked=surprise;surBox.addEventListener('change',e=>{surprise=e.target.checked;if(!surprise)sur.on=false;draw()});
 document.getElementById('rays').addEventListener('change',e=>{showRays=e.target.checked;draw()});
-document.getElementById('speak').addEventListener('change',e=>{speak=e.target.checked;if(!speak)try{speechSynthesis.cancel()}catch(x){}});
+document.getElementById('speak').addEventListener('change',e=>{speak=e.target.checked;if(speak){try{speechSynthesis.getVoices()}catch(x){}}else hush()});
 let dragP=null;
 cv.addEventListener('pointerdown',e=>{if(view!=='overview')return;dragP=[e.clientX,e.clientY];try{cv.setPointerCapture(e.pointerId)}catch(x){}});
 cv.addEventListener('pointermove',e=>{if(!dragP)return;if(!turned&&hero.clientWidth/hero.clientHeight<1.15){az-=.85;el=.52}turned=true;az-=(e.clientX-dragP[0])*.006;el=Math.min(1.45,Math.max(.16,el+(e.clientY-dragP[1])*.005));dragP=[e.clientX,e.clientY];if(!running)draw()});
